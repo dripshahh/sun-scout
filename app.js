@@ -371,8 +371,8 @@ async function loadWeather() {
   } catch (e) { state.weather = null; $('wxNow').textContent = 'Forecast unavailable: ' + e.message; }
   update();
 }
-// ── forecast confidence: compare three independent weather models for the same spot ──
-const MODELS = [['ecmwf_ifs025', 'ECMWF (Europe)'], ['gfs_seamless', 'GFS (USA)'], ['icon_seamless', 'ICON (Germany)']];
+// ── forecast confidence: compare seven independent weather models for the same spot ──
+const MODELS = [['ecmwf_ifs025', 'ECMWF (Europe)'], ['gfs_seamless', 'GFS (USA)'], ['icon_seamless', 'ICON (Germany)'], ['ukmo_seamless', 'UKMO (UK Met Office)'], ['ecmwf_aifs025_single', 'AIFS (ECMWF AI)'], ['jma_seamless', 'JMA (Japan)'], ['meteofrance_seamless', 'Météo-France']];
 const CAT = { sun: '☀️ sunny', mixed: '⛅ some cloud', cloud: '☁️ overcast', rain: '🌧️ rain' };
 let modelSeq = 0;
 async function loadModels() {
@@ -420,7 +420,7 @@ function verdictAt(dayStr, hour) {
   groups.sort((a, b) => b.models.length - a.models.length);
   const total = ms.length, top = groups[0].models.length;
   const text = groups.length === 1 ? `✓ All ${total} say ${groups[0].say}` : groups.map(g => `${g.models.length} say${g.models.length === 1 ? 's' : ''} ${g.say}`).join(' · ');
-  return { groups, total, top, wet, text, allRain: ms.every(m => m.kind !== 'none'), level: groups.length === 1 && total > 1 ? 'c3' : top >= 2 ? 'c2' : 'c1', ms };
+  return { groups, total, top, wet, text, allRain: ms.filter(m => m.kind !== 'none').length > ms.length / 2, level: groups.length === 1 && total > 1 ? 'c3' : top > total / 2 ? 'c2' : 'c1', ms };
 }
 function confidenceAt(dayStr, hour) {
   const ms = modelsAt(dayStr, hour); if (!ms.length) return null;
@@ -429,7 +429,7 @@ function confidenceAt(dayStr, hour) {
   return { cat, agree: n, total: ms.length, odd: ms.filter(m => m.cat !== cat) };
 }
 function renderConfidence(t) {
-  if (!state.models) { $('confNow').textContent = state.weather ? 'Comparing 3 weather models…' : ''; $('bestWindow').textContent = ''; state.best = null; return null; }
+  if (!state.models) { $('confNow').textContent = state.weather ? 'Comparing weather models…' : ''; $('bestWindow').textContent = ''; state.best = null; return null; }
   const sel = Math.floor(state.minutes / 60);
   const c = confidenceAt(state.date, sel);
   const v = verdictAt(state.date, sel);
@@ -441,14 +441,14 @@ function renderConfidence(t) {
   const runs = []; let cur = null;
   for (let h = 0; h < 24; h++) {
     const mid = new Date(dayStartUTC() + (h * 60 + 30) * 60000), up = mid > t.sunrise && mid < t.sunset;
-    const k = confidenceAt(state.date, h), level = !up || !k || k.cat !== 'sun' ? 0 : k.agree === k.total ? 2 : k.agree >= 2 ? 1 : 0;
+    const k = confidenceAt(state.date, h), level = !up || !k || k.cat !== 'sun' ? 0 : k.agree >= k.total - 1 ? 2 : k.agree > k.total / 2 ? 1 : 0;
     if (level && cur && cur.level === level) cur.end = h; else { if (cur) runs.push(cur); cur = level ? { start: h, end: h, level } : null; }
   }
   if (cur) runs.push(cur);
   const best0 = runs.filter(r => r.level === 2).sort((a, b) => (b.end - b.start) - (a.end - a.start))[0] || runs.sort((a, b) => (b.end - b.start) - (a.end - a.start))[0];
   const best = best0; state.best = best ? best.start : null;
   $('bestWindow').innerHTML = best
-    ? `☀️ Best sun ${(() => { const p = localParts(new Date()); return state.date === `${p.y}-${pad2(p.m + 1)}-${pad2(p.d)}` ? 'today' : 'on ' + new Date(state.date + 'T12:00:00Z').toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }); })()}: <b>${fmtMin(best.start * 60)}–${fmtMin((best.end + 1) * 60)}</b>${best.level === 2 ? ' · all models agree' : ' · 2 of 3 models agree'}`
+    ? `☀️ Best sun ${(() => { const p = localParts(new Date()); return state.date === `${p.y}-${pad2(p.m + 1)}-${pad2(p.d)}` ? 'today' : 'on ' + new Date(state.date + 'T12:00:00Z').toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }); })()}: <b>${fmtMin(best.start * 60)}–${fmtMin((best.end + 1) * 60)}</b>${best.level === 2 ? ' · nearly all models agree' : ' · most models agree'}`
     : '☁️ No clearly sunny stretch this day: expect soft light.';
   return c;
 }
@@ -465,7 +465,7 @@ const median = v => { const a = v.filter(n => n != null && isFinite(n)).sort((p,
 function blendModels(x, key) {
   const m = state.models, j = m ? m.hourly.time.indexOf(key) : -1; if (j < 0) return x;
   const pick = k => MODELS.map(([id]) => m.hourly[`${k}_${id}`]?.[j]);
-  const cc = median([x.cc, ...pick('cloud_cover')]), low = median([x.low, ...pick('cloud_cover_low')]), pr = median(pick('precipitation'));   // rain: the middle of the 3 forecasts
+  const cc = median([x.cc, ...pick('cloud_cover')]), low = median([x.low, ...pick('cloud_cover_low')]), pr = median(pick('precipitation'));   // rain: the middle of the forecasts
   const y = { ...x, cc: Math.round(cc ?? x.cc), low: Math.round(low ?? x.low), pr: pr ?? x.pr };
   const wet = c => (c >= 51 && c <= 67) || (c >= 80 && c <= 82) || c >= 95;
   if (wet(y.code) && y.pr < 0.1) y.code = y.cc >= 85 ? 3 : y.cc >= 40 ? 2 : 1;      // most models say dry
@@ -512,6 +512,32 @@ async function loadLiveRain() {
     update();
   } catch { /* no radar: the forecast is used as before */ }
 }
+// ── measured sunlight at your spot (Open-Meteo Satellite Radiation API, Meteosat IODC over India, every 15 min,
+//    about 1–2 h behind real time). Direct sun reaching the ground is the truest test of "is the sun out?".
+const meas = { lat: null, lng: null, pts: [] };   // pts: { t: Date, ratio: direct sun vs a clear day (0..1+) }
+let measSeq = 0;
+const clearDNI = alt => alt <= 1 ? 0 : 1050 * Math.pow(0.7, Math.pow(1 / Math.sin(alt * D2R), 0.678));   // clear-sky direct sun, W/m²
+async function loadMeasuredSun() {
+  const my = ++measSeq, lat = state.lat, lng = state.lng;
+  try {
+    const u = `https://satellite-api.open-meteo.com/v1/archive?latitude=${lat.toFixed(4)}&longitude=${lng.toFixed(4)}&hourly=direct_normal_irradiance&models=satellite_radiation_seamless&temporal_resolution=native&past_days=1&forecast_days=1&timezone=GMT`;
+    const j = await fetch(u).then(r => r.json()); if (my !== measSeq || !j.hourly) return;
+    const pts = [];
+    j.hourly.time.forEach((t, i) => {
+      const v = j.hourly.direct_normal_irradiance[i]; if (v == null) return;
+      const d = new Date(t + 'Z'), alt = deg(SunCalc.getPosition(new Date(+d - 7.5 * 60000), lat, lng).altitude);   // values are averages over the slot
+      if (alt < 8) return;                                                  // too low for a fair reading
+      pts.push({ t: d, ratio: v / clearDNI(alt) });
+    });
+    Object.assign(meas, { lat, lng, pts }); update();
+  } catch { /* bonus data: the forecast and cloud mask still work */ }
+}
+// the latest reading, if it's recent enough to describe the sky now
+function measuredNow() {
+  if (meas.lat !== state.lat || meas.lng !== state.lng || !meas.pts.length) return null;
+  const p = meas.pts.at(-1), age = (Date.now() - p.t) / 60000;
+  return age > 150 ? null : { ...p, age: Math.round(age), state: p.ratio < 0.25 ? 'hidden' : p.ratio < 0.6 ? 'hazy' : 'out' };
+}
 function liveFix(x, dayStr, hour) {
   if (!x || dayStr !== todayStr() || hour !== localParts(new Date()).h) return x;
   // satellite (Meteosat, every 15 min): is there cloud over the spot right now?
@@ -521,6 +547,13 @@ function liveFix(x, dayStr, hour) {
     if (sat.clear) { x.cc = Math.min(x.cc, 15); x.low = Math.min(x.low, 10); if (x.mid != null) x.mid = Math.min(x.mid, 10); if (x.high != null) x.high = Math.min(x.high, 10); if (x.code <= 3) x.code = 0; }
     else if (sat.thick) { x.cc = Math.max(x.cc, 90); x.low = Math.max(x.low, 70); if (x.code <= 2) x.code = 3; }
     else { x.cc = Math.max(x.cc, 60); x.low = Math.max(x.low, 40); if (x.code <= 1) x.code = 2; }
+  }
+  // measured sunlight: if the sun was hidden at the last reading, don't promise sun now
+  const ms = measuredNow();
+  if (ms) {
+    x = { ...x, measured: ms };
+    if (ms.state === 'hidden' && x.sat !== 'clear') { x.sat = 'thick'; x.cc = Math.max(x.cc, 85); x.low = Math.max(x.low, 60); if (x.code <= 2) x.code = 3; }
+    else if (ms.state === 'hazy' && x.sat !== 'thick') { x.sat = 'thin'; x.cc = Math.max(x.cc, 60); }
   }
   if (!live.covered || live.lat !== state.lat || live.lng !== state.lng || Date.now() - live.time > 45 * 60000) return x;
   const wetCode = c => (c >= 51 && c <= 67) || (c >= 80 && c <= 82) || c >= 95;
@@ -735,19 +768,20 @@ function update() {
   if (blocked || (a > 0 && cv >= OVERCAST)) { $('shadow').textContent = '—'; $('shadowBar').setAttribute('width', 0); }   // hills or thick cloud: no hard shadow
   const mo = renderMoon(d); renderGlow();
   const vNow = verdictAt(state.date, sel);
-  if (x && vNow) x.rainAgree = vNow.allRain;   // do all three forecasts have rain this hour?
+  if (x && vNow) x.rainAgree = vNow.allRain;   // do most forecasts have rain this hour?
   let [title, sub, bg] = score(a, x, blocked);
   // a sunny headline only when the forecasts agree: if any of them expects cloud or rain, say so up front
-  if (a > 0 && !blocked && x && sunCover(x) < MOSTLY && !isRain(x) && x.sat !== 'clear' && vNow && vNow.ms.some(m => m.cat !== 'sun')) {
+  if (a > 0 && !blocked && x && sunCover(x) < MOSTLY && !isRain(x) && x.sat !== 'clear' && vNow && vNow.ms.filter(m => m.cat !== 'sun').length >= Math.max(1, Math.ceil(vNow.total / 4))) {
     const odd = vNow.ms.filter(m => m.cat !== 'sun').length;
     title = title.replace(/^\S+ /, '🌤️ ') + ' (if it stays clear)';
     sub = `${odd} of ${vNow.total} forecasts expect ${vNow.ms.some(m => m.cat === 'rain') ? 'cloud or rain' : 'cloud'} at this hour, so it may turn soft or grey. On site, check 🛰️ Right now, from space.`;
   }
   if (a < -6 && mo.now.a > 5) sub = mo.ph.frac > 0.6 ? `${mo.ph.p[0]} Bright moonlight from the ${compass(mo.now.b)}. Try a moonlit shot.` : `${mo.ph.p[0]} A thin moon is up in the ${compass(mo.now.b)}.`;
   else if (a < -6 && mo.ph.frac < 0.15) sub = '🌑 Dark, moonless sky: good for stars.';
-  const lv = x?.live, sv = x?.sat, lc = $('heroLive');
-  lc.classList.toggle('hidden', !lv && !sv);
-  if (lv || sv) lc.textContent = 'Live: ' + [
+  const lv = x?.live, sv = x?.sat, mv = x?.measured, lc = $('heroLive');
+  lc.classList.toggle('hidden', !lv && !sv && !mv);
+  if (lv || sv || mv) lc.textContent = 'Live: ' + [
+    mv && (mv.state === 'out' ? `☀️ sun out (measured ${mv.age} min ago)` : mv.state === 'hazy' ? `🌤️ hazy sun (measured ${mv.age} min ago)` : `☁️ sun hidden (measured ${mv.age} min ago)`),
     lv && (lv === 'rain' ? '📡 raining here' : lv === 'near' ? '📡 showers nearby, dry here' : x.fcWet ? '📡 dry (forecast said drizzle)' : '📡 no rain'),
     sv && (sv === 'clear' ? '🛰️ clear sky' : sv === 'thick' ? '🛰️ thick cloud' : '🛰️ thin cloud')].filter(Boolean).join(' · ');
   const gk = a > -7 && a < 12 ? (state.minutes < 720 ? 'rise' : 'set') : null, gs = gk && glowScore(gk);
@@ -866,7 +900,7 @@ const TOUR = [
   { sel: '#timebar', title: '⏰ Pick any time', text: 'Drag the slider or change the date and everything updates. <b>▶</b> plays the whole day. The green <b>Now</b> means it\'s following the real clock; tap it to come back to now.' },
   { sel: '#hero', title: '☀️ Your light at a glance', text: 'The headline tells you what the light is like (golden, harsh, soft under cloud). <b>Drag across the sky picture</b> to move through the day. The tiles show where the sun comes from, how high it is, how long shadows are, and how soft the light is.' },
   { sel: '#lightCard', title: '✨ Golden and blue hour', text: 'The best light of the day. Tap a tile to jump straight to it. <b>Sunrise / sunset sky</b> guesses how colourful the sky will get.' },
-  { sel: '#hourCard', title: '🌤️ Hour by hour', text: 'Weather for each hour: the <b>chance of rain and how much</b> (💧 91% · 0.2 mm is just a few drops). The dot shows if the 3 forecasts agree, and <b>📡 Radar</b> tells you if it\'s really raining right now.' },
+  { sel: '#hourCard', title: '🌤️ Hour by hour', text: 'Weather for each hour: the <b>chance of rain and how much</b> (💧 91% · 0.2 mm is just a few drops). The dot shows if the 7 forecasts agree, and <b>📡 Radar</b> tells you if it\'s really raining right now.' },
   { sel: '#mapTools', title: '🛰️ Clouds and rain', before: () => { if (state.view !== 'map') switchView('map'); },
     text: '<b>Live clouds</b> from the satellite, <b>rain radar</b>, and <b>forecast clouds</b> that move with the time slider.' },
   { sel: '#top .tabs', title: '🏙️ 3D and Street view', text: 'See the buildings and their shadows at that time. <b>Street</b> lets you stand there and frame the shot with a lens from 16 to 85 mm. <b>Building looks wrong or missing?</b> Tap it in 3D to fix its shape or height; your fix is remembered.' },
@@ -886,7 +920,7 @@ function setLocation(lat, lng, label, keepHint) {
   $('place').textContent = '📍 ' + (label || `${lat.toFixed(5)}, ${lng.toFixed(5)}`);
   try { localStorage.setItem('sunscout-last', JSON.stringify({ lat, lng, label })); } catch { /* no storage */ }
   sliderGradient(); buildChips(); update();
-  loadWeather(); checkLiveSky(); loadHorizon(); loadLiveRain();
+  loadWeather(); checkLiveSky(); loadHorizon(); loadLiveRain(); loadMeasuredSun();
   if (fc.on) { fc.data = null; fc.arrowHour = null; fcLoad().then(fcRender).catch(() => {}); }
   if (scene3d) { scene3d.needsLoad = true; if (state.view === 'orbit' || state.view === 'street') load3D(true); }
 }
@@ -1345,8 +1379,8 @@ $('installBtn').onclick = async () => { if (!installEvt) return; installEvt.prom
 $('installClose').onclick = () => { $('installBar').classList.add('hidden'); try { localStorage.setItem('sunscout-install-dismissed', '1'); } catch { /* no storage */ } };
 // keep the installed app up to date: look for a new version on open and whenever you come back to it,
 // and reload once when it arrives (only if an older version was running)
-const APP_VERSION = '3.2';
-const WHATS_NEW = ['☁️ Smarter sky: low grey cloud seen by the satellite no longer shows as harsh sun, and the headline warns you when forecasts disagree', '🏢 Real building heights for Chennai (estimated from Google Open Buildings), so 3D shadows are far more accurate. More Indian cities coming soon', '📍 Drag the red pin onto the exact building', '⭐ Save a spot once and it comes up first next time', '❓ A more useful guide: tap ❓'];
+const APP_VERSION = '3.3';
+const WHATS_NEW = ['🛰️ Measured sunlight: Sun Scout now checks how much direct sun actually reached your spot (satellite, every 15 min)', '🌍 7 weather models compared instead of 3 (adds UK Met Office, ECMWF AI, Japan, Météo-France)', '☁️ Smarter sky: low grey cloud seen by the satellite no longer shows as harsh sun, and the headline warns you when forecasts disagree', '🏢 Real building heights for Chennai (estimated from Google Open Buildings), so 3D shadows are far more accurate. More Indian cities coming soon', '📍 Drag the red pin onto the exact building', '⭐ Save a spot once and it comes up first next time', '❓ A more useful guide: tap ❓'];
 let swReg = null;
 function showUpdate() {
   const box = $('updateBar'); if (!box || !box.classList.contains('hidden')) return;
@@ -1408,7 +1442,7 @@ function followClock() {
   if (state.date !== before) onDayChange(); else update();
 }
 setInterval(() => { if (document.visibilityState === 'visible') followClock(); }, 20000);
-setInterval(() => { if (document.visibilityState === 'visible') { loadLiveRain(); checkLiveSky(); } }, 10 * 60000);
+setInterval(() => { if (document.visibilityState === 'visible') { loadLiveRain(); checkLiveSky(); loadMeasuredSun(); } }, 10 * 60000);
 let hiddenAt = 0;
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') { hiddenAt = Date.now(); return; }
@@ -1416,7 +1450,7 @@ document.addEventListener('visibilitychange', () => {
   if (away > 5 * 60000) state.live = true;              // back after a while: show the real time again
   followClock();
   if (away > 30 * 60000) { loadWeather(); checkLiveSky(); }
-  if (away > 5 * 60000) { loadLiveRain(); checkLiveSky(); }   // and a fresh forecast
+  if (away > 5 * 60000) { loadLiveRain(); checkLiveSky(); loadMeasuredSun(); }   // and a fresh forecast
 });
 addEventListener('pageshow', e => { if (e.persisted) { state.live = true; followClock(); } });
 
@@ -1430,7 +1464,7 @@ if (shared?.date || shared?.time) {
 }
 onDayChange();
 loadWeather();
-checkLiveSky();
+checkLiveSky(); loadMeasuredSun();
 loadHorizon();
 loadLiveRain();
 renderFixCount();
