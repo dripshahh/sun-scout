@@ -90,7 +90,7 @@ function drawSunOnMap() {
   sunLayer.clearLayers();
   if (state.noSpot) return;   // looking at all of India: nothing to draw until you pick a spot
   if (map.getZoom() < 12) {   // zoomed out (e.g. watching clouds): just mark the spot
-    L.circleMarker([state.lat, state.lng], { radius: 7, color: '#fff', fillColor: '#e5604d', fillOpacity: 1, weight: 2 }).addTo(sunLayer);
+    spotPin([state.lat, state.lng]).addTo(sunLayer);
     return;
   }
   const size = map.getSize(), R = Math.min(size.x, size.y) * 0.36, center = [state.lat, state.lng];
@@ -119,7 +119,23 @@ function drawSunOnMap() {
   [md.rise, md.set].forEach(m => { if (m != null) { const p = moonAt(new Date(start + m * 60000)); L.polyline([center, pointAt(p.b, R)], { color: '#c9d4ff', weight: 2, opacity: .75, dashArray: '6 5', interactive: false }).addTo(sunLayer); } });
   const mn = moonAt(selected());
   if (mn.a > 0) L.marker(mDome(mn), { interactive: false, icon: L.divIcon({ className: '', html: `<div style="font-size:20px;transform:translate(-50%,-50%);filter:drop-shadow(0 0 5px #9fb4ff)">${moonPhase(selected()).p[0]}</div>` }) }).addTo(sunLayer);
-  L.circleMarker(center, { radius: 6, color: '#fff', fillColor: '#e5604d', fillOpacity: 1, weight: 2 }).addTo(sunLayer);
+  spotPin(center).addTo(sunLayer);
+}
+// the red pin: drag it onto the exact building (search often lands on the road or the area)
+function spotPin(center) {
+  const m = L.marker(center, { draggable: true, autoPan: true, zIndexOffset: 1000, title: 'Drag me onto the exact spot',
+    icon: L.divIcon({ className: 'spotpin', html: '<div class="pinhead"></div><div class="pintip"></div>', iconSize: [34, 44], iconAnchor: [17, 42] }) });
+  m.on('dragstart', () => { $('dragHint').classList.add('hidden'); });
+  m.on('dragend', () => {
+    const p = m.getLatLng(), moved = map.distance(p, [state.lat, state.lng]);
+    const keep = state.label && moved < 400 && state.label !== 'Your location' ? state.label : null;
+    setLocation(p.lat, p.lng, keep, true);
+    map.panTo(p, { animate: true, duration: 0.5 });
+    if (!keep) nameHere(p.lat, p.lng, false);
+    track('dragged the pin');
+    toast('📍 Pin moved. Tap ⭐ Save to remember this exact spot: next time it comes up first when you search.', 5000);
+  });
+  return m;
 }
 map.on('zoomend moveend resize', drawSunOnMap);
 map.on('click', e => {
@@ -836,16 +852,19 @@ map.on('zoomend', () => updateFX());
 
 // first visit: what Sun Scout is for, then an optional step-by-step tour (replay any time with ❓)
 const TOUR = [
-  { sel: '#top .search', title: '🔎 Find your spot', text: 'Type a place, a building or an address. <b>📍</b> uses where you are now, <b>⭐</b> opens the places you saved. You can also just tap the map.' },
+  { sel: '#top .search', title: '🔎 Find your spot', text: 'Type a place, a building or an address, or tap <b>📍</b> to go to where you are. You can also just <b>tap the map</b> at the exact spot.' },
+  { sel: '#top .search', title: '🧭 Can\'t find a building?', text: 'Many buildings aren\'t named on the free map. Three tricks that always work:<br>1. In <b>Google Maps, long-press the spot</b>, copy the numbers (e.g. <i>18.94320, 72.82360</i>) and paste them here.<br>2. Paste a <b>full Google Maps link</b> from your browser.<br>3. Search the <b>area</b> (e.g. "Lower Parel"), then <b>drag the red pin</b> onto the building and tap <b>⭐ Save</b>: next time it comes up first.' },
+  { sel: '#myPlaces', title: '⭐ Save your spots', text: 'Found it? Tap <b>⭐ Save</b> under the map and give it a name. Next time it comes up first when you search, and <b>⭐</b> here lists all your saved places.' },
   { sel: '#map', title: '🗺️ The sun on the map', before: () => { if (state.view !== 'map') switchView('map'); },
     text: 'The <b style="color:#ffb02e">orange arc</b> is the sun\'s path today, the <b style="color:#ff7a59">red lines</b> point to sunrise and sunset. ☀️ is where the sun is at the time you picked, and the dark line is the shadow it casts. The dotted line is the moon.' },
   { sel: '#timebar', title: '⏰ Pick any time', text: 'Drag the slider or change the date and everything updates. <b>▶</b> plays the whole day. The green <b>Now</b> means it\'s following the real clock; tap it to come back to now.' },
-  { sel: '#hero', title: '☀️ Your light at a glance', text: 'The headline tells you what the light is like. <b>Drag across the sky picture</b> to move through the day. The tiles show where the sun comes from, how high it is, how long shadows are, and how soft the light is.' },
-  { sel: '#lightCard', title: '✨ Golden and blue hour', text: 'The best light of the day. Tap a tile to jump straight to it. <b>Sunrise / sunset sky</b> guesses how colourful the sky will get from the clouds.' },
-  { sel: '#hourCard', title: '🌤️ Hour by hour', text: 'Weather for each hour. The coloured dot shows how sure the forecast is (green = all forecasts agree). <b>📡 Radar</b> tells you if it is really raining at your spot right now.' },
+  { sel: '#hero', title: '☀️ Your light at a glance', text: 'The headline tells you what the light is like (golden, harsh, soft under cloud). <b>Drag across the sky picture</b> to move through the day. The tiles show where the sun comes from, how high it is, how long shadows are, and how soft the light is.' },
+  { sel: '#lightCard', title: '✨ Golden and blue hour', text: 'The best light of the day. Tap a tile to jump straight to it. <b>Sunrise / sunset sky</b> guesses how colourful the sky will get.' },
+  { sel: '#hourCard', title: '🌤️ Hour by hour', text: 'Weather for each hour: the <b>chance of rain and how much</b> (💧 91% · 0.2 mm is just a few drops). The dot shows if the 3 forecasts agree, and <b>📡 Radar</b> tells you if it\'s really raining right now.' },
   { sel: '#mapTools', title: '🛰️ Clouds and rain', before: () => { if (state.view !== 'map') switchView('map'); },
     text: '<b>Live clouds</b> from the satellite, <b>rain radar</b>, and <b>forecast clouds</b> that move with the time slider.' },
-  { sel: '#top .tabs', title: '🏙️ 3D and Street view', text: 'See the real buildings and their shadows at that time. <b>Street</b> lets you stand there and frame the shot with a lens from 16 to 85 mm.' },
+  { sel: '#top .tabs', title: '🏙️ 3D and Street view', text: 'See the buildings and their shadows at that time. <b>Street</b> lets you stand there and frame the shot with a lens from 16 to 85 mm. <b>Building looks wrong or missing?</b> Tap it in 3D to fix its shape or height; your fix is remembered.' },
+  { sel: '.placerow', title: '🔗 Send it to your crew', text: 'Pick a spot and a time, then tap <b>🔗 Share</b>. Your crew\'s link opens Sun Scout on the same spot, date and time, perfect for a call sheet or WhatsApp.' },
   { sel: '.mooncard', title: '🌙 The moon', text: 'When and where the moon rises and sets, its phase, and the next full moon or darkest night for stars.' },
   { sel: '#helpBtn', title: '🎉 You\'re all set', text: 'Tap <b>❓</b> any time to see this guide again. Now find your spot and pick a time!' },
 ];
@@ -958,7 +977,8 @@ function renderSugs(list, q) {
   const esc = t => String(t || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   const nm = pickName || q;
   const pickRow = `<div class="sug pickrow${list.length ? '' : ' sel'}" data-pick="1"><span class="ic">📍</span><div><div class="nm">${list.length ? 'Not in the list?' : 'Not on the free map yet.'} Pick “${esc(nm)}” on the map</div><div class="dt">Tap it once on the satellite map. Sun Scout will remember it for next time.</div></div></div>`;
-  const empty = list.length ? '' : `<div class="empty">No match for “${esc(nm)}”. Many shops and new buildings aren't on the free map. Pick it on the map once below, search the area instead (e.g. “Lower Parel”), or paste coordinates from Google Maps (long-press the spot there, then copy the numbers at the top).</div>`;
+  const shortLink = /(maps\.app\.goo\.gl|goo\.gl\/maps|g\.co\/kgs)/i.test(q);
+  const empty = list.length ? '' : shortLink ? `<div class="empty">That's a short Google Maps link, which Sun Scout can't open by itself. In Google Maps, <b>long-press the exact spot</b>, then copy the numbers it shows (like 18.94320, 72.82360) and paste them here. Or open the link in your browser and copy the long address from the address bar.</div>` : `<div class="empty">No match for “${esc(nm)}”. Many shops and new buildings aren't on the free map. Pick it on the map once below, search the area instead (e.g. “Lower Parel”), or paste coordinates from Google Maps (long-press the spot there, then copy the numbers at the top).</div>`;
   if (list.length && list.every(s => s.exact)) { box.innerHTML = list.map((s, i) => `<div class="sug${i === 0 ? ' sel' : ''}" data-i="${i}"><span class="ic">${s.icon}</span><div><div class="nm">${esc(s.name)}</div><div class="dt">${esc(s.detail)}</div></div></div>`).join(''); box.classList.remove('hidden'); bindSugs(box, el => pick(sugs[+el.dataset.i])); return; }
   box.innerHTML = empty + list.map((s, i) => `<div class="sug${i === 0 ? ' sel' : ''}" data-i="${i}"><span class="ic">${s.icon}</span><div><div class="nm">${esc(s.name)}</div><div class="dt">${esc(s.detail)}</div></div></div>`).join('') + pickRow;
   box.classList.remove('hidden');
@@ -1003,7 +1023,9 @@ function pick(s) {
   const t = (s.type || '') + ' ' + (s.name || '').toLowerCase();
   state.kindHint = /mosque|masjid|dargah|gurudwara|gurdwara|sikh|muslim/.test(t) ? 'dome' : /church|cathedral|chapel|christian/.test(t) ? 'church' : /temple|mandir|place_of_worship|shrine|derasar|devasthan|hindu|jain/.test(t) ? 'temple' : null;
   setLocation(s.lat, s.lng, [s.name, s.detail].filter(Boolean).join(', '), true);
-  if (state.view === 'map') switchView('orbit');   // a search means "show me this place": go straight to 3D
+  if (state.view !== 'map') setTabs('map');   // land on the map, where the pin can be nudged onto the exact building
+  map.setView([s.lat, s.lng], 18, { animate: false });
+  $('dragHint').classList.remove('hidden'); clearTimeout(pick.t); pick.t = setTimeout(() => $('dragHint').classList.add('hidden'), 7000);
 }
 const oneLine = t => t.replace(/\s*[\n\r]+\s*/g, ' · ').trim();
 $('q').addEventListener('paste', e => {
@@ -1317,8 +1339,8 @@ $('installBtn').onclick = async () => { if (!installEvt) return; installEvt.prom
 $('installClose').onclick = () => { $('installBar').classList.add('hidden'); try { localStorage.setItem('sunscout-install-dismissed', '1'); } catch { /* no storage */ } };
 // keep the installed app up to date: look for a new version on open and whenever you come back to it,
 // and reload once when it arrives (only if an older version was running)
-const APP_VERSION = '2.9';
-const WHATS_NEW = ['Cloudy skies are read properly: middle-level cloud now counts, and the satellite has the last word', 'Rain shows how much, not just the chance', 'See what each forecast says, like "2 say light shower · 1 says dry"'];
+const APP_VERSION = '3.1';
+const WHATS_NEW = ['Search lands on the map with a pin you can drag onto the exact building', 'Save a spot once and it comes up first next time', 'A more useful guide: tap ❓'];
 let swReg = null;
 function showUpdate() {
   const box = $('updateBar'); if (!box || !box.classList.contains('hidden')) return;

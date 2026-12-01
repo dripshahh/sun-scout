@@ -42,9 +42,10 @@ var withH = heights.reduceRegions({
   tileScale: 4
 }).filter(ee.Filter.notNull(['median']))
   .map(function (f) {
+    var c = f.geometry().centroid(1).coordinates();   // footprint centre (lng, lat)
     return ee.Feature(null, {
-      lat: f.get('latitude'),
-      lng: f.get('longitude'),
+      lat: c.get(1),
+      lng: c.get(0),
       h: ee.Number(f.get('median')).multiply(10).round().divide(10)
     });
   });
