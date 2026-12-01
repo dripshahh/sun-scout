@@ -52,7 +52,8 @@ export function applyHeights(fps, pts, inside) {
     hs.sort((a, b) => a - b);
     const h = hs[hs.length >> 1];
     if (!(h >= 2) || h > 400) continue;                   // ignore empty or impossible values
-    f.osmTop = f.top; f.top = Math.max(h, f.bottom + 2); f.heightSrc = 'ob'; n++;
+    if (h <= f.top) continue;                             // only raise default heights, never lower them
+    f.osmTop = f.top; f.top = h; f.heightSrc = 'ob'; n++;
   }
   return n;
 }
