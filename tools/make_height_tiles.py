@@ -4,8 +4,9 @@
 Usage:  python3 tools/make_height_tiles.py sunscout_heights_chennai.csv [more.csv ...]
 Writes: heights/14/{x}/{y}.json  (merges with tiles already there, so cities can be added one at a time)
 
-Format: {"v":1,"x":X,"y":Y,"p":[dLng,dLat,h10, ...]}  offsets from the tile's north-west corner
-in 1/100000 degree, height in decimetres. Standard library only.
+Format: {"v":2,"x":X,"y":Y,"p":[dLng,dLat,h10,area, ...]}  offsets from the tile's north-west corner
+in 1/100000 degree, height in decimetres, footprint area in m² (0 if the CSV has no "a" column).
+Standard library only.
 """
 import csv, json, math, os, sys
 
@@ -35,6 +36,7 @@ def main(paths):
             for r in csv.DictReader(fh):
                 try:
                     lat, lng, h = float(r['lat']), float(r['lng']), float(r['h'])
+                    a = int(float(r.get('a') or 0))
                 except (KeyError, ValueError):
                     skipped += 1
                     continue
@@ -43,21 +45,21 @@ def main(paths):
                     continue
                 x, y = tile_of(lat, lng)
                 lng0, lat0 = tile_corner(x, y)
-                tiles.setdefault((x, y), {})[(round((lng - lng0) * 1e5), round((lat0 - lat) * 1e5))] = round(h * 10)
+                tiles.setdefault((x, y), {})[(round((lng - lng0) * 1e5), round((lat0 - lat) * 1e5))] = (round(h * 10), a)
                 rows += 1
     for (x, y), pts in tiles.items():
         d = os.path.join(OUT, str(x))
         os.makedirs(d, exist_ok=True)
         f = os.path.join(d, f'{y}.json')
         if os.path.exists(f):  # merge with what's already there
-            old = json.load(open(f))['p']
-            for i in range(0, len(old) - 2, 3):
-                pts.setdefault((old[i], old[i + 1]), old[i + 2])
+            od = json.load(open(f)); old, k = od['p'], (4 if od.get('v', 1) >= 2 else 3)
+            for i in range(0, len(old) - k + 1, k):
+                pts.setdefault((old[i], old[i + 1]), (old[i + 2], old[i + 3] if k == 4 else 0))
         flat = []
-        for (dx, dy), h in sorted(pts.items()):
-            flat += [dx, dy, h]
+        for (dx, dy), (h, a) in sorted(pts.items()):
+            flat += [dx, dy, h, a]
         with open(f, 'w') as out:
-            json.dump({'v': 1, 'x': x, 'y': y, 'p': flat}, out, separators=(',', ':'))
+            json.dump({'v': 2, 'x': x, 'y': y, 'p': flat}, out, separators=(',', ':'))
     print(f'{rows} buildings into {len(tiles)} tiles ({skipped} rows skipped) -> {os.path.normpath(OUT)}')
 
 

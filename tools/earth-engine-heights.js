@@ -46,7 +46,8 @@ var withH = heights.reduceRegions({
     return ee.Feature(null, {
       lat: c.get(1),
       lng: c.get(0),
-      h: ee.Number(f.get('p90')).multiply(10).round().divide(10)
+      h: ee.Number(f.get('p90')).multiply(10).round().divide(10),
+      a: ee.Number(f.get('area_in_meters')).round()          // footprint area, to draw buildings the map is missing
     });
   });
 
@@ -57,5 +58,5 @@ Export.table.toDrive({
   collection: withH,
   description: 'sunscout_heights_' + CITY,
   fileFormat: 'CSV',
-  selectors: ['lat', 'lng', 'h']
+  selectors: ['lat', 'lng', 'h', 'a']
 });
