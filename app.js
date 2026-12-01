@@ -1340,7 +1340,7 @@ $('installClose').onclick = () => { $('installBar').classList.add('hidden'); try
 // keep the installed app up to date: look for a new version on open and whenever you come back to it,
 // and reload once when it arrives (only if an older version was running)
 const APP_VERSION = '3.1';
-const WHATS_NEW = ['Search lands on the map with a pin you can drag onto the exact building', 'Save a spot once and it comes up first next time', 'A more useful guide: tap ❓'];
+const WHATS_NEW = ['🏢 Real building heights for Chennai (estimated from Google Open Buildings), so 3D shadows are far more accurate. More Indian cities coming soon', '📍 Drag the red pin onto the exact building', '⭐ Save a spot once and it comes up first next time', '❓ A more useful guide: tap ❓'];
 let swReg = null;
 function showUpdate() {
   const box = $('updateBar'); if (!box || !box.classList.contains('hidden')) return;

@@ -34,19 +34,19 @@ var buildings = ee.FeatureCollection('GOOGLE/Research/open-buildings/v3/polygons
   .filterBounds(box)
   .filter(ee.Filter.gte('confidence', 0.7));
 
-// typical (median) height inside each footprint
+// height near the top of each footprint (90th percentile); the middle value is dragged down by the edges
 var withH = heights.reduceRegions({
   collection: buildings,
-  reducer: ee.Reducer.median(),
+  reducer: ee.Reducer.percentile([90]),
   scale: 4,
   tileScale: 4
-}).filter(ee.Filter.notNull(['median']))
+}).filter(ee.Filter.notNull(['p90']))
   .map(function (f) {
     var c = f.geometry().centroid(1).coordinates();   // footprint centre (lng, lat)
     return ee.Feature(null, {
       lat: c.get(1),
       lng: c.get(0),
-      h: ee.Number(f.get('median')).multiply(10).round().divide(10)
+      h: ee.Number(f.get('p90')).multiply(10).round().divide(10)
     });
   });
 
