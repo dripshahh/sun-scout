@@ -6,6 +6,7 @@ import { Sky } from 'three/addons/objects/Sky.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import * as PbfNS from 'https://cdn.jsdelivr.net/npm/pbf@3.2.1/+esm';
 import * as VTNS from 'https://cdn.jsdelivr.net/npm/@mapbox/vector-tile@1.3.1/+esm';
+import { loadHeightTile, applyHeights } from './ob-heights.js';
 
 const Pbf = typeof PbfNS.default === 'function' ? PbfNS.default : PbfNS.default?.default || PbfNS;
 const VectorTile = VTNS.VectorTile || VTNS.default?.VectorTile;
@@ -157,6 +158,7 @@ export class Scene3D {
     else if (n === 0) msg = 'ℹ️ No buildings are mapped here in OpenStreetMap. Showing the ground and the sun.';
     else msg = `📍 ${n} buildings loaded. This exact spot isn't a mapped building, so it's marked with a pin.`;
     if (this.treeCount) msg += ` 🌳 ${this.treeCount} trees placed from the satellite photo and mapped parks.`;
+    if (n > 0 && this.obFilled) msg += ` 📏 ${this.obFilled} building height${this.obFilled > 1 ? 's' : ''} estimated from Google Open Buildings.`;
     if (n > 0) msg += (this.temples ? ` 🛕 ${this.temples} temple/place${this.temples > 1 ? 's' : ''} of worship shaped automatically.` : '') + ' 👆 Click any building to fix its shape or height.';
     this.onStatus(msg);
     clearTimeout(this.statusTimer); this.statusTimer = setTimeout(() => this.onStatus(null), 9000);
@@ -215,6 +217,8 @@ export class Scene3D {
     const y0 = Math.floor(lat2tile(this.lat0 + dLat, z)), y1 = Math.floor(lat2tile(this.lat0 - dLat, z));
     const tiles = []; for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) tiles.push([x, y]);
     const fps = [], pois = [];
+    // estimated heights from Google Open Buildings for the same tiles (empty where we have no data yet)
+    const obPts = Promise.all(tiles.map(([x, y]) => loadHeightTile(x, y))).then(all => all.flat().map(([lo, la, h]) => [...this.toLocal(lo, la), h]));
     const water = this.water = [], woods = this.woods = [], parks = this.parks = [];
     await Promise.all(tiles.map(async ([x, y]) => {
       const buf = await fetch(tileUrlTemplate.replace('{z}', z).replace('{x}', x).replace('{y}', y)).then(r => r.ok ? r.arrayBuffer() : null);
@@ -263,6 +267,7 @@ export class Scene3D {
       if (!hit) { let bd = 8; for (const f of fps) { const d = distToRing([p.e, p.n], f.outer); if (d < bd) { bd = d; hit = f; } } }
       if (hit && !hit.autoKind) { hit.autoKind = kindOf(p.sub); hit.name = p.name; }
     }
+    this.obFilled = applyHeights(fps, await obPts, inside);
     this.temples = fps.filter(f => f.autoKind).length;
     fps.forEach(f => { f.key = this.keyOf(f); this.applyEdit(f); });
     this.footprints = fps;
@@ -312,7 +317,7 @@ export class Scene3D {
     const all = this.memEdits ||= Scene3D.edits(); delete all[f.key]; Scene3D.saveEdits(all);
     this.applyEdit(f); this.buildMeshes(); this.onSelect?.(this.info(f));
   }
-  info(f) { return { name: f.name || (f.isTarget ? (this.placeName || '').split(',')[0] : ''), kind: f.kind, auto: f.autoKind || 'building', height: Math.round(this.heightOf(f)), edited: f.edited }; }
+  info(f) { return { name: f.name || (f.isTarget ? (this.placeName || '').split(',')[0] : ''), kind: f.kind, auto: f.autoKind || 'building', height: Math.round(this.heightOf(f)), edited: f.edited, estimated: f.heightSrc === 'ob' && f.userTop == null }; }
   select(f) { this.selected = f; this.drawSelection(); this.onSelect?.(f ? this.info(f) : null); }
   pick(e) {
     const rect = this.renderer.domElement.getBoundingClientRect();

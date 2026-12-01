@@ -1151,7 +1151,7 @@ function showEdit(info) {
   if (!info) return p.classList.add('hidden');
   p.classList.remove('hidden');
   $('editTitle').textContent = info.name ? `✏️ ${info.name}` : '✏️ This building';
-  $('editNote').textContent = (info.auto !== 'building' ? `Map data says this is ${KIND_LABEL[info.auto]}. ` : '') + (info.edited ? 'You changed it. Your fix is saved in this browser.' : 'Wrong shape? Pick what it really is:');
+  $('editNote').textContent = (info.auto !== 'building' ? `Map data says this is ${KIND_LABEL[info.auto]}. ` : '') + (info.estimated ? 'Height estimated from satellite data (Google Open Buildings), so it may be off by a floor or two. ' : '') + (info.edited ? 'You changed it. Your fix is saved in this browser.' : 'Wrong shape? Pick what it really is:');
   p.querySelectorAll('.kinds button').forEach(b => b.classList.toggle('on', b.dataset.k === info.kind));
   $('editH').value = info.height; $('editHv').textContent = info.height + ' m';
   $('editH').disabled = info.kind === 'removed';
@@ -1317,7 +1317,7 @@ $('installBtn').onclick = async () => { if (!installEvt) return; installEvt.prom
 $('installClose').onclick = () => { $('installBar').classList.add('hidden'); try { localStorage.setItem('sunscout-install-dismissed', '1'); } catch { /* no storage */ } };
 // keep the installed app up to date: look for a new version on open and whenever you come back to it,
 // and reload once when it arrives (only if an older version was running)
-const APP_VERSION = '2.8';
+const APP_VERSION = '2.9';
 const WHATS_NEW = ['Cloudy skies are read properly: middle-level cloud now counts, and the satellite has the last word', 'Rain shows how much, not just the chance', 'See what each forecast says, like "2 say light shower · 1 says dry"'];
 let swReg = null;
 function showUpdate() {
