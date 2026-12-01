@@ -483,7 +483,7 @@ function sunCover(x) {
   if (x.mid == null) c = Math.max(c, (x.cc ?? 0) / 100 * 0.8);     // no layer breakdown: lean on the total cloud cover
   if (x.sat === 'clear') c = Math.min(c, 0.15);
   else if (x.sat === 'thick') c = Math.max(c, 0.88);
-  else if (x.sat === 'thin') c = Math.max(c, 0.3);   // the satellite sees some cloud but can't tell a thin veil from a grey layer: the forecast layers decide
+  else if (x.sat === 'thin') c = Math.max(c, 0.5);   // the satellite sees cloud over the spot. Low grey cloud looks 'thin' in infrared but still hides the sun: never call it full sun
   return clamp(c, 0, 1);
 }
 const OVERCAST = 0.7, MOSTLY = 0.45;
@@ -520,7 +520,7 @@ function liveFix(x, dayStr, hour) {
     x = { ...x, sat: sat.cloud ? (sat.thick ? 'thick' : 'thin') : 'clear' };
     if (sat.clear) { x.cc = Math.min(x.cc, 15); x.low = Math.min(x.low, 10); if (x.mid != null) x.mid = Math.min(x.mid, 10); if (x.high != null) x.high = Math.min(x.high, 10); if (x.code <= 3) x.code = 0; }
     else if (sat.thick) { x.cc = Math.max(x.cc, 90); x.low = Math.max(x.low, 70); if (x.code <= 2) x.code = 3; }
-    else { x.cc = Math.max(x.cc, 50); if (x.code <= 1) x.code = 2; }
+    else { x.cc = Math.max(x.cc, 60); x.low = Math.max(x.low, 40); if (x.code <= 1) x.code = 2; }
   }
   if (!live.covered || live.lat !== state.lat || live.lng !== state.lng || Date.now() - live.time > 45 * 60000) return x;
   const wetCode = c => (c >= 51 && c <= 67) || (c >= 80 && c <= 82) || c >= 95;
@@ -737,6 +737,12 @@ function update() {
   const vNow = verdictAt(state.date, sel);
   if (x && vNow) x.rainAgree = vNow.allRain;   // do all three forecasts have rain this hour?
   let [title, sub, bg] = score(a, x, blocked);
+  // a sunny headline only when the forecasts agree: if any of them expects cloud or rain, say so up front
+  if (a > 0 && !blocked && x && sunCover(x) < MOSTLY && !isRain(x) && x.sat !== 'clear' && vNow && vNow.ms.some(m => m.cat !== 'sun')) {
+    const odd = vNow.ms.filter(m => m.cat !== 'sun').length;
+    title = title.replace(/^\S+ /, '🌤️ ') + ' (if it stays clear)';
+    sub = `${odd} of ${vNow.total} forecasts expect ${vNow.ms.some(m => m.cat === 'rain') ? 'cloud or rain' : 'cloud'} at this hour, so it may turn soft or grey. On site, check 🛰️ Right now, from space.`;
+  }
   if (a < -6 && mo.now.a > 5) sub = mo.ph.frac > 0.6 ? `${mo.ph.p[0]} Bright moonlight from the ${compass(mo.now.b)}. Try a moonlit shot.` : `${mo.ph.p[0]} A thin moon is up in the ${compass(mo.now.b)}.`;
   else if (a < -6 && mo.ph.frac < 0.15) sub = '🌑 Dark, moonless sky: good for stars.';
   const lv = x?.live, sv = x?.sat, lc = $('heroLive');
@@ -1339,8 +1345,8 @@ $('installBtn').onclick = async () => { if (!installEvt) return; installEvt.prom
 $('installClose').onclick = () => { $('installBar').classList.add('hidden'); try { localStorage.setItem('sunscout-install-dismissed', '1'); } catch { /* no storage */ } };
 // keep the installed app up to date: look for a new version on open and whenever you come back to it,
 // and reload once when it arrives (only if an older version was running)
-const APP_VERSION = '3.1';
-const WHATS_NEW = ['🏢 Real building heights for Chennai (estimated from Google Open Buildings), so 3D shadows are far more accurate. More Indian cities coming soon', '📍 Drag the red pin onto the exact building', '⭐ Save a spot once and it comes up first next time', '❓ A more useful guide: tap ❓'];
+const APP_VERSION = '3.2';
+const WHATS_NEW = ['☁️ Smarter sky: low grey cloud seen by the satellite no longer shows as harsh sun, and the headline warns you when forecasts disagree', '🏢 Real building heights for Chennai (estimated from Google Open Buildings), so 3D shadows are far more accurate. More Indian cities coming soon', '📍 Drag the red pin onto the exact building', '⭐ Save a spot once and it comes up first next time', '❓ A more useful guide: tap ❓'];
 let swReg = null;
 function showUpdate() {
   const box = $('updateBar'); if (!box || !box.classList.contains('hidden')) return;
